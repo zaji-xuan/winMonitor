@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/winmonitor-core",
+    "crates/winmonitor-view-logic",
+    "crates/winmonitor-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+winmonitor-core = { path = "crates/winmonitor-core" }
+winmonitor-view-logic = { path = "crates/winmonitor-view-logic" }
+sysinfo = "0.40"
+
+# Debug 构建下 UI 框架仍是未优化的，窗口会明显卡顿。
+# 这里只优化框架依赖，应用自身代码保持 Debug，便于断点调试。
+[profile.dev.package]
+gpui = { opt-level = 3 }
+gpui_platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+gpui-kit-assets = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ttf-parser = { opt-level = 3 }

@@ -1,0 +1,15 @@
+[package]
+name = "winmonitor-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "winmonitor"
+path = "src/main.rs"
+
+[dependencies]
+winmonitor-core.workspace = true
+winmonitor-view-logic.workspace = true
+gpui-kit = "1.0.0"

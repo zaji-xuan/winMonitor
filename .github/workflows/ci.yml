@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # 领域层与界面逻辑在 macOS 上检查：不需要 Windows 机器也能验证大部分代码。
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  # 平台采集层只在 Windows 上编译运行，这是唯一能验证 #[cfg(windows)] 的地方。
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - run: cargo test --workspace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winmonitor-windows-x64
+          path: target/release/winmonitor.exe

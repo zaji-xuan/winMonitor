@@ -74,6 +74,7 @@ impl Collector {
                     pid: p.pid().as_u32(),
                     parent_pid: p.parent().map(|pid| pid.as_u32()),
                     name: p.name().to_string_lossy().into_owned(),
+                    exe_path: p.exe().map(|path| path.to_string_lossy().into_owned()),
                     cpu_percent: p.cpu_usage(),
                     memory_bytes: p.memory(),
                     disk_read_bps: per_second(disk.read_bytes, interval_secs),

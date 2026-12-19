@@ -2,7 +2,7 @@
 //!
 //! 数据流：独立采样线程持有 `Collector`，按间隔采集并把 `Arc<Snapshot>`
 //! 送进通道 → 前台任务取走快照写入 `Entity<SnapshotStore>` → 表格 delegate
-//! 每拍重建可见行索引。采集不占用 UI 线程，界面只读不可变快照。
+//! 每拍重建显示行。采集不占用 UI 线程，界面只读不可变快照。
 
 mod probe;
 mod process_table;
@@ -11,6 +11,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::base::Selectable;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
@@ -18,7 +21,7 @@ use gpui_kit::*;
 use winmonitor_core::{Collector, Snapshot};
 use winmonitor_view_logic::{format_bytes, format_rate};
 
-use process_table::ProcessTable;
+use process_table::{ProcessTable, ViewMode};
 
 /// 采样间隔。界面按同一节奏重绘。
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(1000);
@@ -81,6 +84,10 @@ fn spawn_sampler_thread() -> Receiver<Arc<Snapshot>> {
 struct MonitorView {
     store: Entity<SnapshotStore>,
     table: Entity<TableState<ProcessTable>>,
+    /// 搜索框状态。
+    search: Entity<InputState>,
+    /// 上一次同步进 delegate 的搜索词，避免每拍重复重建。
+    applied_filter: String,
     /// 持有采样任务句柄；丢弃即取消。
     _sampler: Task<()>,
 }
@@ -89,6 +96,7 @@ impl MonitorView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store = cx.new(|_| SnapshotStore::new());
         let table = cx.new(|cx| TableState::new(ProcessTable::new(), window, cx).sortable(true));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索进程名"));
 
         let rx = spawn_sampler_thread();
 
@@ -127,20 +135,70 @@ impl MonitorView {
         Self {
             store,
             table,
+            search,
+            applied_filter: String::new(),
             _sampler: sampler,
         }
+    }
+
+    /// 把搜索框的当前值同步进表格 delegate。值没变时不重建。
+    fn sync_filter(&mut self, cx: &mut Context<Self>) {
+        let current = self.search.read(cx).value().to_string();
+        if current == self.applied_filter {
+            return;
+        }
+        self.applied_filter = current.clone();
+
+        let table = self.table.clone();
+        table.update(cx, |state, cx| {
+            state.delegate_mut().set_filter(current);
+            state.refresh(cx);
+            cx.notify();
+        });
+    }
+
+    /// 切换视图模式。
+    fn set_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
+        let table = self.table.clone();
+        table.update(cx, |state, cx| {
+            state.delegate_mut().set_mode(mode);
+            state.refresh(cx);
+            cx.notify();
+        });
+    }
+
+    /// 当前视图模式。
+    fn current_mode(&self, cx: &App) -> ViewMode {
+        self.table.read(cx).delegate().mode()
+    }
+
+    /// 当前显示行数。
+    fn visible_count(&self, cx: &App) -> usize {
+        self.table.read(cx).delegate().visible_count()
     }
 }
 
 impl Render for MonitorView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 诊断模式下的模式轮转：每次渲染换一个视图，验证三种视图都能重建。
+        if probe::cycles_modes() {
+            let next = probe::next_mode();
+            self.set_mode(next, cx);
+        }
+
+        // 搜索框内容可能已被用户改动，先同步进 delegate。
+        self.sync_filter(cx);
+
+        let mode = self.current_mode(cx);
+        let visible_count = self.visible_count(cx);
+
         let store = self.store.read(cx);
         let totals = &store.snapshot.totals;
         let process_count = store.snapshot.processes.len();
 
         // 诊断模式：把渲染实际读到的数据打到标准错误，用于无人值守验证。
         if probe::enabled() {
-            probe::report(&store.snapshot);
+            probe::report(&store.snapshot, mode, visible_count);
         }
 
         div()
@@ -165,7 +223,31 @@ impl Render for MonitorView {
                     .child(format!("磁盘写 {}", format_rate(totals.disk_write_bps)))
                     .child(format!("网络 ↓{}", format_rate(totals.net_rx_bps)))
                     .child(format!("网络 ↑{}", format_rate(totals.net_tx_bps)))
-                    .child(format!("进程 {process_count}")),
+                    .child(format!("进程 {process_count}，显示 {visible_count}")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(px(260.))
+                            .child(Input::new(&self.search).cleanable(true)),
+                    )
+                    .children(ViewMode::ALL.map(|candidate| {
+                        Button::new(ElementId::Name(format!("mode-{:?}", candidate).into()))
+                            .label(candidate.label())
+                            .outline()
+                            .selected(candidate == mode)
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.set_mode(candidate, cx);
+                                // 切换视图后焦点回到搜索框，方便继续输入。
+                                view.search.update(cx, |state, cx| {
+                                    state.focus(window, cx);
+                                });
+                            }))
+                    })),
             )
             .child(
                 div()

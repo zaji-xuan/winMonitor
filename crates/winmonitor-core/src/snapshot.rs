@@ -8,6 +8,9 @@ pub struct ProcessRow {
     pub pid: u32,
     pub parent_pid: Option<u32>,
     pub name: String,
+    /// 可执行文件完整路径；平台或权限拿不到时为 `None`。
+    /// 按应用分组用它做聚合键，比按进程名更准。
+    pub exe_path: Option<String>,
     /// CPU 占用百分比。sysinfo 的口径是"占单核的百分比"，多核时可能超过 100。
     pub cpu_percent: f32,
     /// 常驻内存，字节。
